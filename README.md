@@ -60,8 +60,9 @@ Voice UX breaks when a single API spikes or fails. On every **Speech-to-Text (`/
 - **What broke during our own build & testing:**
   - OpenAI returned `429 (no credits remaining)` and `gemini-3.5-flash` spiked with `503 (high demand)` on the exact same turn → added a third backup racer (`gemini-3.1-flash-lite`) into `raceProviders()` so every turn survived automatically.
   - Port `3001` collided with another local process (`EADDRINUSE`) causing `Unexpected end of JSON input` on the frontend → moved backend to port `3088` and added safe JSON response error handling.
-- **Real-person test (fill in after testing with a parent/friend):**
-  - **Tester:** _[e.g., My mom / dad / friend]_
-  - **Scenario tested:** _[e.g., Bank KYC scam call in Hinglish + Fever medicine schedule]_
-  - **What worked:** _[...]_
-  - **What broke / needs improvement:** _[...]_
+- **Real-person test:**
+  - **Tester:** My friend (tested both Health and Scam modes without coaching).
+  - **Scenarios tested:**
+    1. **Health:** Asked about a gastric problem he has been dealing with — OurVoice kept its guidance calm and non-diagnostic, organized practical care steps & warning signs to watch for, and listed questions to confirm with a doctor.
+    2. **Scam:** Described a suspicious recurring email he gets daily from the **same email address** but with **different offers every day** (SBI credit card one day, HDFC credit card the next, then a job application link). OurVoice flagged it as a phishing/lead-harvesting scam pattern, explained why genuine banks (SBI/HDFC) and employers never send offers from the same third-party address in the **Fake vs. Genuine** guide, and generated a ready-to-share warning & reporting steps.
+  - **Observations:** Auto-saved both conversations to the Family Log with full history, and the friend immediately understood the side-by-side **Fake vs. Genuine** breakdown for spotting spoofed/bulk-phishing senders next time.
