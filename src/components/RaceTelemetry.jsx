@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Zap, ChevronDown, ChevronUp } from 'lucide-react';
 
 export function RaceTelemetry({ history, health }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
 
   const openaiWins = history.filter((h) => h.winner === 'openai').length;
   const groqWins = history.filter((h) => h.winner === 'groq').length;
@@ -16,8 +16,8 @@ export function RaceTelemetry({ history, health }) {
     <div className="telemetry-box">
       <div className="telemetry-header" onClick={() => setOpen((o) => !o)}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <Zap size={14} color="#c8553d" />
-          Dual-API Speed Race ({[health?.groq && 'Groq', health?.gemini && 'Gemini', health?.openai && 'OpenAI'].filter(Boolean).join(' vs ') || 'Ready'})
+          <Zap size={13} color="#6f5f53" />
+          Engine Stats (Developer View)
         </span>
         {open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
       </div>

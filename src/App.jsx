@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ClipboardList, Plus, Send, ShieldCheck, Zap } from 'lucide-react';
+import { ClipboardList, Plus, Send, ShieldCheck } from 'lucide-react';
 import { useVoiceLoop } from './hooks/useVoiceLoop.js';
 import { VoiceOrb } from './components/VoiceOrb.jsx';
 import { RaceTelemetry } from './components/RaceTelemetry.jsx';
@@ -327,15 +327,7 @@ export default function App() {
         <div className="topbar-actions">
           {detectedLang && (
             <span className="pill live">
-              Auto Language: {detectedLang.name}
-            </span>
-          )}
-          {health && (
-            <span className={`pill ${health.raceEnabled ? 'live' : 'warn'}`}>
-              <Zap size={13} />
-              {health.raceEnabled
-                ? `Racing: ${[health.groq && 'Groq', health.gemini && 'Gemini', health.openai && 'OpenAI'].filter(Boolean).join(' + ')}`
-                : 'Add API keys in .env'}
+              Language: {detectedLang.name}
             </span>
           )}
           <button type="button" className="btn" onClick={() => setDrawerOpen(true)}>
@@ -372,17 +364,9 @@ export default function App() {
             {messages.map((m, idx) => (
               <div key={idx} className={`msg ${m.role}`}>
                 <div>{m.content}</div>
-                {(m.telemetry || m.detectedLanguage) && (
+                {m.detectedLanguage && (
                   <div className="msg-meta">
-                    {m.detectedLanguage && <span>{m.detectedLanguage.name}</span>}
-                    {m.telemetry && (
-                      <>
-                        <Zap size={11} />
-                        <span style={{ textTransform: 'capitalize' }}>{m.telemetry.winner}</span> won in{' '}
-                        {m.telemetry.winnerMs}ms
-                        {m.telemetry.fallbackUsed ? ' (failover)' : ''}
-                      </>
-                    )}
+                    <span>{m.detectedLanguage.name}</span>
                   </div>
                 )}
               </div>

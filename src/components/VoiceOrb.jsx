@@ -7,14 +7,14 @@ export function VoiceOrb({ status, micLevel, handsFree, onToggleMode, onPress })
   const statusText = {
     idle: handsFree ? 'Tap to start hands-free' : 'Tap to speak',
     listening: handsFree ? 'Listening... pause when done' : 'Listening... tap to send',
-    thinking: 'Checking fastest AI response...',
+    thinking: 'Thinking...',
     speaking: 'Speaking... tap to interrupt',
   }[status];
 
   const hintText = {
     idle: 'Auto-detects ALL Indian languages (Hindi, Telugu, Tamil, Kannada, Malayalam, Bengali, Marathi, Gujarati, Punjabi, English) — no selector needed.',
     listening: 'Speak naturally in any Indian language or mix. Take your time.',
-    thinking: 'Detecting language & racing fastest AI...',
+    thinking: 'Preparing a clear answer in your language.',
     speaking: 'Speaking in your detected language · tap anytime to interrupt.',
   }[status];
 
