@@ -4,7 +4,7 @@ import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, 'data');
-const DATA_FILE = path.join(DATA_DIR, 'recipes.json');
+const DATA_FILE = path.join(DATA_DIR, 'cases.json');
 
 function ensureStore() {
   if (!fs.existsSync(DATA_DIR)) {
@@ -15,7 +15,7 @@ function ensureStore() {
   }
 }
 
-export function listRecipes() {
+export function listCases() {
   ensureStore();
   try {
     return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
@@ -24,17 +24,17 @@ export function listRecipes() {
   }
 }
 
-export function saveRecipe(recipe) {
+export function saveCase(caseData) {
   ensureStore();
-  const all = listRecipes();
-  const id = recipe.id || `rec_${Date.now()}`;
+  const all = listCases();
+  const id = caseData.id || `case_${Date.now()}`;
   const entry = {
-    ...recipe,
+    ...caseData,
     id,
     savedAt: new Date().toISOString(),
   };
 
-  const idx = all.findIndex((r) => r.id === id);
+  const idx = all.findIndex((c) => c.id === id);
   if (idx >= 0) {
     all[idx] = entry;
   } else {
@@ -45,10 +45,10 @@ export function saveRecipe(recipe) {
   return entry;
 }
 
-export function deleteRecipe(id) {
+export function deleteCase(id) {
   ensureStore();
-  const all = listRecipes();
-  const filtered = all.filter((r) => r.id !== id);
+  const all = listCases();
+  const filtered = all.filter((c) => c.id !== id);
   fs.writeFileSync(DATA_FILE, JSON.stringify(filtered, null, 2), 'utf8');
   return filtered.length < all.length;
 }

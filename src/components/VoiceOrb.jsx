@@ -7,15 +7,15 @@ export function VoiceOrb({ status, micLevel, handsFree, onToggleMode, onPress })
   const statusText = {
     idle: handsFree ? 'Tap to start hands-free' : 'Tap to speak',
     listening: handsFree ? 'Listening... pause when done' : 'Listening... tap to send',
-    thinking: 'Racing OpenAI & Gemini...',
+    thinking: 'Checking fastest AI response...',
     speaking: 'Speaking... tap to interrupt',
   }[status];
 
   const hintText = {
-    idle: 'Speak naturally in English, Hinglish, or Hindi — even out of order.',
-    listening: 'Say ingredients, steps, or "andaaze se" notes just like you cook.',
-    thinking: 'Whichever API responds first wins & cancels the slower one.',
-    speaking: 'Tap anytime to jump in (barge-in enabled).',
+    idle: 'Auto-detects ALL Indian languages (Hindi, Telugu, Tamil, Kannada, Malayalam, Bengali, Marathi, Gujarati, Punjabi, English) — no selector needed.',
+    listening: 'Speak naturally in any Indian language or mix. Take your time.',
+    thinking: 'Detecting language & racing fastest AI...',
+    speaking: 'Speaking in your detected language · tap anytime to interrupt.',
   }[status];
 
   return (
@@ -52,7 +52,7 @@ export function VoiceOrb({ status, micLevel, handsFree, onToggleMode, onPress })
           className={`mode-chip ${!handsFree ? 'active' : ''}`}
           onClick={() => onToggleMode(false)}
         >
-          Tap-to-Talk (Noisy Kitchen)
+          Tap-to-Talk
         </button>
         <button
           type="button"

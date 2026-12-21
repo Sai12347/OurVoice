@@ -1,23 +1,35 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpen, Mic, Plus, Send, Zap } from 'lucide-react';
+import { ClipboardList, Plus, Send, ShieldCheck, Zap } from 'lucide-react';
 import { useVoiceLoop } from './hooks/useVoiceLoop.js';
 import { VoiceOrb } from './components/VoiceOrb.jsx';
 import { RaceTelemetry } from './components/RaceTelemetry.jsx';
-import { RecipeCard } from './components/RecipeCard.jsx';
-import { CookbookDrawer } from './components/CookbookDrawer.jsx';
+import { ActionCard } from './components/ActionCard.jsx';
+import { HistoryDrawer } from './components/HistoryDrawer.jsx';
 
-const EMPTY_RECIPE = {
+const EMPTY_CASE = {
+  mode: 'general',
   title: '',
-  cookedBy: '',
-  servings: '',
-  prepTime: '',
-  cookTime: '',
-  ingredients: [],
-  steps: [],
-  tips: [],
-  storyNote: '',
+  personName: '',
+  summary: '',
+  riskLevel: '',
+  scamType: '',
+  callerInfo: '',
+  redFlags: [],
+  doNotDo: [],
+  nextSteps: [],
+  spotNextTime: [],
+  doctorOrClinic: '',
+  medicines: [],
+  warningSigns: [],
+  questionsForDoctor: [],
   voiceClips: [],
   isComplete: false,
+};
+
+const WELCOME_MSG = {
+  role: 'assistant',
+  content:
+    'Namaste! I am OurVoice, your family safety and health guard. Speak in ANY Indian language — Hindi, Telugu, Tamil, Kannada, Malayalam, Bengali, Marathi, Gujarati, Punjabi, or English — no need to select a language. Just tap and talk!',
 };
 
 function blobToDataUrl(blob) {
@@ -29,31 +41,26 @@ function blobToDataUrl(blob) {
   });
 }
 
-const WELCOME_MSG = {
-  role: 'assistant',
-  content:
-    'Namaste! Tell me which dish we are saving today — speak in English, Hinglish, or Hindi, and I will write down the recipe as we talk.',
-};
-
 export default function App() {
   const [health, setHealth] = useState(null);
   const [handsFree, setHandsFree] = useState(false);
   const [messages, setMessages] = useState([WELCOME_MSG]);
-  const [recipe, setRecipe] = useState(EMPTY_RECIPE);
+  const [detectedLang, setDetectedLang] = useState(null);
+  const [caseData, setCaseData] = useState(EMPTY_CASE);
   const [raceHistory, setRaceHistory] = useState([]);
   const [textInput, setTextInput] = useState('');
   const [error, setError] = useState('');
-  const [savedRecipes, setSavedRecipes] = useState([]);
+  const [savedCases, setSavedCases] = useState([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
 
   const messagesRef = useRef(messages);
-  const recipeRef = useRef(recipe);
+  const caseRef = useRef(caseData);
   const transcriptEndRef = useRef(null);
 
   messagesRef.current = messages;
-  recipeRef.current = recipe;
+  caseRef.current = caseData;
 
   useEffect(() => {
     fetch('/api/health')
@@ -61,9 +68,9 @@ export default function App() {
       .then(setHealth)
       .catch(() => setError('Backend server is not running on port 3088. Run "npm run dev".'));
 
-    fetch('/api/recipes')
+    fetch('/api/cases')
       .then((r) => r.json())
-      .then((d) => setSavedRecipes(d.recipes || []))
+      .then((d) => setSavedCases(d.cases || []))
       .catch(() => {});
   }, []);
 
@@ -84,7 +91,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           messages: nextMessages.map(({ role, content }) => ({ role, content })),
-          recipe: recipeRef.current,
+          caseData: caseRef.current,
         }),
       });
       const raw = await res.text();
@@ -96,12 +103,16 @@ export default function App() {
       }
       if (!res.ok) throw new Error(data.error || `Chat request failed (${res.status})`);
 
-      setRecipe({
-        ...data.recipe,
-        voiceClips: recipeRef.current.voiceClips || [],
+      setCaseData({
+        ...data.caseData,
+        voiceClips: caseRef.current.voiceClips || [],
       });
       if (data.telemetry) {
         setRaceHistory((prev) => [{ stage: 'LLM', ...data.telemetry }, ...prev].slice(0, 20));
+      }
+
+      if (data.detectedLanguage) {
+        setDetectedLang(data.detectedLanguage);
       }
 
       setMessages((prev) => [
@@ -109,11 +120,12 @@ export default function App() {
         {
           role: 'assistant',
           content: data.reply,
+          detectedLanguage: data.detectedLanguage,
           telemetry: data.telemetry,
         },
       ]);
 
-      await speakFn(data.reply);
+      await speakFn(data.reply, data.detectedLanguage?.code || 'en-IN');
     } catch (err) {
       setError(err.message);
       return false;
@@ -126,7 +138,7 @@ export default function App() {
       setError('');
       try {
         const form = new FormData();
-        form.append('audio', audioBlob, 'kitchen.webm');
+        form.append('audio', audioBlob, 'voice.webm');
         const res = await fetch('/api/transcribe', { method: 'POST', body: form });
         const raw = await res.text();
         let data = {};
@@ -141,7 +153,6 @@ export default function App() {
           setRaceHistory((prev) => [{ stage: 'STT', ...data.telemetry }, ...prev].slice(0, 20));
         }
 
-        // Preserve this spoken clip as a replayable "Voice Moment" on the Recipe Card
         const audioDataUrl = await blobToDataUrl(audioBlob);
         if (audioDataUrl && data.text) {
           const clip = {
@@ -149,9 +160,9 @@ export default function App() {
             text: data.text,
             audioDataUrl,
           };
-          const updatedClips = [...(recipeRef.current.voiceClips || []), clip].slice(-8);
-          recipeRef.current = { ...recipeRef.current, voiceClips: updatedClips };
-          setRecipe((prev) => ({ ...prev, voiceClips: updatedClips }));
+          const updatedClips = [...(caseRef.current.voiceClips || []), clip].slice(-8);
+          caseRef.current = { ...caseRef.current, voiceClips: updatedClips };
+          setCaseData((prev) => ({ ...prev, voiceClips: updatedClips }));
         }
 
         const ok = await sendTurn(data.text, speakTextRef.current);
@@ -178,7 +189,6 @@ export default function App() {
     if (voice.status === 'listening') {
       voice.stopListening();
     } else if (voice.status === 'speaking') {
-      // Instant barge-in
       voice.startListening();
     } else if (voice.status === 'idle') {
       voice.startListening();
@@ -201,21 +211,18 @@ export default function App() {
     if (!ok) voice.setStatus('idle');
   };
 
-  const handleSaveRecipe = async () => {
+  const handleSaveCase = async () => {
     setSaving(true);
     try {
-      const res = await fetch('/api/recipes', {
+      const res = await fetch('/api/cases', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ recipe }),
+        body: JSON.stringify({ caseData }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to save');
-      setRecipe({
-        ...data.recipe,
-        voiceClips: recipeRef.current.voiceClips || [],
-      });
-      setSavedRecipes((prev) => [data.recipe, ...prev.filter((r) => r.id !== data.recipe.id)]);
+      setCaseData(data.caseData);
+      setSavedCases((prev) => [data.caseData, ...prev.filter((c) => c.id !== data.caseData.id)]);
       setSavedToast(true);
       setTimeout(() => setSavedToast(false), 2000);
     } catch (err) {
@@ -225,14 +232,14 @@ export default function App() {
     }
   };
 
-  const handleDeleteRecipe = async (id) => {
-    await fetch(`/api/recipes/${id}`, { method: 'DELETE' });
-    setSavedRecipes((prev) => prev.filter((r) => r.id !== id));
+  const handleDeleteCase = async (id) => {
+    await fetch(`/api/cases/${id}`, { method: 'DELETE' });
+    setSavedCases((prev) => prev.filter((c) => c.id !== id));
   };
 
-  const handleNewRecipe = () => {
+  const handleNewCheck = () => {
     voice.stopAudioPlayback();
-    setRecipe(EMPTY_RECIPE);
+    setCaseData(EMPTY_CASE);
     setMessages([WELCOME_MSG]);
     setError('');
   };
@@ -242,15 +249,20 @@ export default function App() {
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark">
-            <Mic size={19} />
+            <ShieldCheck size={20} />
           </div>
           <div>
             <h1 className="brand-title">OurVoice</h1>
-            <div className="brand-sub">Family Recipe Voice Recorder</div>
+            <div className="brand-sub">Family Scam & Health Voice Guard</div>
           </div>
         </div>
 
         <div className="topbar-actions">
+          {detectedLang && (
+            <span className="pill live">
+              Auto Language: {detectedLang.name}
+            </span>
+          )}
           {health && (
             <span className={`pill ${health.raceEnabled ? 'live' : 'warn'}`}>
               <Zap size={13} />
@@ -260,12 +272,12 @@ export default function App() {
             </span>
           )}
           <button type="button" className="btn" onClick={() => setDrawerOpen(true)}>
-            <BookOpen size={15} />
-            Cookbook ({savedRecipes.length})
+            <ClipboardList size={15} />
+            Family Log ({savedCases.length})
           </button>
-          <button type="button" className="btn btn-primary" onClick={handleNewRecipe}>
+          <button type="button" className="btn btn-primary" onClick={handleNewCheck}>
             <Plus size={15} />
-            New Recipe
+            New Check
           </button>
         </div>
       </header>
@@ -293,12 +305,17 @@ export default function App() {
             {messages.map((m, idx) => (
               <div key={idx} className={`msg ${m.role}`}>
                 <div>{m.content}</div>
-                {m.telemetry && (
+                {(m.telemetry || m.detectedLanguage) && (
                   <div className="msg-meta">
-                    <Zap size={11} />
-                    <span style={{ textTransform: 'capitalize' }}>{m.telemetry.winner}</span> won in{' '}
-                    {m.telemetry.winnerMs}ms
-                    {m.telemetry.fallbackUsed ? ' (failover)' : ''}
+                    {m.detectedLanguage && <span>{m.detectedLanguage.name}</span>}
+                    {m.telemetry && (
+                      <>
+                        <Zap size={11} />
+                        <span style={{ textTransform: 'capitalize' }}>{m.telemetry.winner}</span> won in{' '}
+                        {m.telemetry.winnerMs}ms
+                        {m.telemetry.fallbackUsed ? ' (failover)' : ''}
+                      </>
+                    )}
                   </div>
                 )}
               </div>
@@ -321,24 +338,24 @@ export default function App() {
           <RaceTelemetry history={raceHistory} health={health} />
         </section>
 
-        <RecipeCard
-          recipe={recipe}
-          onSave={handleSaveRecipe}
+        <ActionCard
+          caseData={caseData}
+          onSave={handleSaveCase}
           saving={saving}
           savedToast={savedToast}
           onQuickStart={handleQuickStart}
         />
       </main>
 
-      <CookbookDrawer
+      <HistoryDrawer
         open={drawerOpen}
-        recipes={savedRecipes}
+        cases={savedCases}
         onClose={() => setDrawerOpen(false)}
-        onSelect={(rec) => {
-          setRecipe(rec);
+        onSelect={(item) => {
+          setCaseData(item);
           setDrawerOpen(false);
         }}
-        onDelete={handleDeleteRecipe}
+        onDelete={handleDeleteCase}
       />
     </div>
   );

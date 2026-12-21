@@ -6,8 +6,8 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { getProviderConfig, raceChat, raceTranscribe, synthesizeSpeech } from './providers.js';
-import { EMPTY_RECIPE, mergeRecipeUpdate } from './prompt.js';
-import { deleteRecipe, listRecipes, saveRecipe } from './storage.js';
+import { EMPTY_CASE, mergeCaseUpdate } from './prompt.js';
+import { deleteCase, listCases, saveCase } from './storage.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -30,7 +30,7 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-// Dual-API Raced Speech-to-Text (OpenAI Whisper vs Gemini Flash)
+// Dual-API Raced Speech-to-Text
 app.post('/api/transcribe', upload.single('audio'), async (req, res) => {
   try {
     if (!req.file || !req.file.buffer?.length) {
@@ -48,20 +48,21 @@ app.post('/api/transcribe', upload.single('audio'), async (req, res) => {
   }
 });
 
-// Dual-API Raced Conversational Turn + Live Recipe Extraction
+// Dual-API Raced Conversational Turn + Live Scam/Health Case Extraction
 app.post('/api/chat', async (req, res) => {
   try {
-    const { messages = [], recipe = EMPTY_RECIPE } = req.body;
+    const { messages = [], caseData = EMPTY_CASE } = req.body;
     if (!Array.isArray(messages) || messages.length === 0) {
       return res.status(400).json({ error: 'messages array is required' });
     }
 
-    const { result, telemetry } = await raceChat(messages, recipe);
-    const updatedRecipe = mergeRecipeUpdate(recipe, result.recipe_update);
+    const { result, telemetry } = await raceChat(messages, caseData);
+    const updatedCase = mergeCaseUpdate(caseData, result.case_update);
 
     res.json({
       reply: result.reply,
-      recipe: updatedRecipe,
+      detectedLanguage: result.detected_language || { code: 'en-IN', name: 'English' },
+      caseData: updatedCase,
       telemetry,
     });
   } catch (err) {
@@ -90,22 +91,22 @@ app.post('/api/tts', async (req, res) => {
   }
 });
 
-// Local Family Cookbook Persistence
-app.get('/api/recipes', (_req, res) => {
-  res.json({ recipes: listRecipes() });
+// Local Family Safety & Health Log Persistence
+app.get('/api/cases', (_req, res) => {
+  res.json({ cases: listCases() });
 });
 
-app.post('/api/recipes', (req, res) => {
-  const { recipe } = req.body;
-  if (!recipe || (!recipe.title && (!recipe.ingredients || recipe.ingredients.length === 0))) {
-    return res.status(400).json({ error: 'Recipe needs at least a title or one ingredient' });
+app.post('/api/cases', (req, res) => {
+  const { caseData } = req.body;
+  if (!caseData || (!caseData.title && caseData.mode === 'general')) {
+    return res.status(400).json({ error: 'Nothing to save yet — describe a scam call or health/medicine question first.' });
   }
-  const saved = saveRecipe(recipe);
-  res.json({ recipe: saved });
+  const saved = saveCase(caseData);
+  res.json({ caseData: saved });
 });
 
-app.delete('/api/recipes/:id', (req, res) => {
-  const removed = deleteRecipe(req.params.id);
+app.delete('/api/cases/:id', (req, res) => {
+  const removed = deleteCase(req.params.id);
   res.json({ ok: removed });
 });
 
@@ -120,8 +121,8 @@ if (fs.existsSync(distDir)) {
 
 app.listen(PORT, () => {
   const cfg = getProviderConfig();
-  console.log(`\nOurVoice server running at http://localhost:${PORT}`);
+  console.log(`\nOurVoice Family Guard running at http://localhost:${PORT}`);
   console.log(
-    `Providers -> OpenAI: ${cfg.openai ? 'READY' : 'missing'} | Gemini: ${cfg.gemini ? 'READY' : 'missing'} | Dual-API Race: ${cfg.raceEnabled ? 'ACTIVE' : 'single-provider mode'}\n`
+    `Providers -> Gemini: ${cfg.gemini ? 'READY' : 'missing'} | OpenAI: ${cfg.openai ? 'READY' : 'missing'} | Groq: ${cfg.groq ? 'READY' : 'optional'}\n`
   );
 });

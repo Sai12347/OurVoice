@@ -1,56 +1,46 @@
-# OurVoice — Family Recipe Voice Recorder
+# OurVoice — Family Scam & Health Voice Guard
 
 **Option Chosen:** Option 1 — Build a Voice Agent
 
-## 1. The Use Case & Why Talking Is the Right Way
-Every family has recipes trapped in someone's head (*"andaaze se namak"*, *"do seeti"*, *"jab tak tel na chhode"*). Nobody can type them while cooking with messy hands, parents often prefer speaking naturally in **Hinglish / Hindi / regional mixes**, and real people tell recipes **out of order** (*"Oh wait, soak the dal for 2 hours before that!"*).
+## 1. The Real Unprevented Problem & Why Talking Is the Right Way
+When parents or elders are home alone, two preventable emergencies happen every week:
+1. **Panic Scam Calls & Messages** (*"KYC expired, account will block in 10 mins"*, *"Digital arrest"*, *"Wrong UPI transfer, scan this QR to refund"*). People panic and share an OTP or pay before anyone can stop them.
+2. **Post-Doctor Medicine Confusion** (*"Before food or after food? Morning or night? When do I need to call the doctor?"*), leading to missed doses or medication errors at home.
 
-**OurVoice** is a hands-free voice agent that interviews a family member while they cook or reminisce, asks one gentle clarifying question at a time, preserves their original *"andaaza"* cues alongside practical quantities, and turns the conversation into a **printable / WhatsApp-ready Family Recipe Card** saved to a local cookbook.
-
----
-
-## 2. Key Engineering Choice: Dual-API Speed Racing (Request Hedging)
-In live voice agents, tail latency (a single slow 3-second API response) ruins the feeling of a real conversation.
-
-On every turn — for **both Speech-to-Text (`/api/transcribe`) and LLM reasoning (`/api/chat`)** — OurVoice fires **OpenAI (`gpt-4o-mini` / `whisper-1`)** and **Google Gemini (`gemini-2.5-flash`)** **in parallel** using native `Promise.any` + per-provider `AbortController` (`server/providers.js`):
-- **Fastest valid response wins immediately**, and the slower in-flight request is aborted.
-- **Automatic failover:** If one provider hits a rate limit (429), times out, or returns malformed JSON, the turn seamlessly completes using the second provider with zero dead air.
-- **Live Telemetry:** A collapsible **Dual-API Speed Race** panel shows which provider won each turn, the exact latency in ms, and the running scoreboard.
+**Why voice is the ONLY right modality:** A panicking parent or someone tired after a clinic visit will never fill out forms or switch between 5 apps. They need **one calm voice button** they can talk to in **English, Hinglish, or Hindi** — and get concrete protection immediately.
 
 ---
 
-## 3. Architecture
-```text
-Browser (React + Vite)
- ├── useVoiceLoop.js     → MediaRecorder + Web Audio RMS VAD + Tap-to-Talk + Barge-in
- ├── VoiceOrb.jsx        → Audio-reactive voice control
- ├── RaceTelemetry.jsx   → Live Gemini vs OpenAI latency scoreboard
- └── RecipeCard.jsx      → Live draft + Copy for WhatsApp + Print/PDF + Save
-        │
-        ▼  (REST /api)
-Node.js + Express Backend (server/)
- ├── providers.js        → raceProviders() hedging engine (OpenAI + Gemini REST via fetch)
- ├── prompt.js           → Kitchen interviewer system prompt + recipe merge logic
- ├── storage.js          → Local JSON cookbook persistence (server/data/recipes.json)
- └── index.js            → /api/health, /api/transcribe, /api/chat, /api/tts, /api/recipes
-```
+## 2. What It Actually Does at the End of the Conversation (Not Just Chat)
+OurVoice automatically detects whether the user is dealing with a **Scam Alert** or a **Health / Medicine Plan** and generates real, actionable outputs:
+
+- **Scam Protection Mode:**
+  - Live **Risk Verdict Banner** (`HIGH RISK SCAM` / `SUSPICIOUS` / `LIKELY SAFE`), detected **Red Flags**, **Do-Not-Do** list, and **Safe Next Steps**.
+  - **1-Click Family WhatsApp Alert** (`wa.me` pre-filled alert to warn family immediately).
+  - **1-Click 1930 Cybercrime / Chakshu Report Summary** (formatted incident report ready to submit).
+- **Health & Medicine Care Mode:**
+  - Live **Morning / Afternoon / Night Pill Schedule** (dosage, timing, before/after food, duration), **Warning Signs** to call a doctor, and **Questions for Doctor/Pharmacist**.
+  - **Download `.ics` Calendar Reminders** (real iCalendar file that imports directly into Google/Apple Calendar with daily medicine alerts).
+  - **1-Click WhatsApp Care Plan** + **Large-Font Printable Pill Chart**.
+- **Shared:** Saves cases + **Replayable Voice Moments** to a persistent local **Family Safety & Care Log**.
+
+---
+
+## 3. Core Engineering: Multi-Provider Speed Racing (Request Hedging)
+Voice UX breaks when a single API spikes or fails. On every **Speech-to-Text (`/api/transcribe`)** and **Chat (`/api/chat`)** turn, `server/providers.js` races configured providers in parallel using `Promise.any` + per-provider `AbortController`:
+- **Fastest valid response wins immediately** and aborts slower in-flight requests.
+- **Automatic failover:** Survives `429` rate limits and `503` model-demand spikes with zero dead air (races `gemini-3.5-flash-lite` + `gemini-3.1-flash-lite` + `OpenAI` / optional `Groq`).
+- **Live Telemetry Panel:** Shows the winning provider and exact latency (ms) on every turn.
 
 ---
 
 ## 4. Quick Start
-
-1. **Install dependencies:**
+1. Install dependencies:
    ```bash
    npm install
    ```
-2. **Add your API keys:**
-   Copy `.env.example` to `.env` and fill in your keys:
-   ```env
-   OPENAI_API_KEY=sk-...
-   GEMINI_API_KEY=AIza...
-   ```
-   *(Works with both keys for live Dual-API Racing, or with just one key in single-provider mode.)*
-3. **Run the app:**
+2. Copy `.env.example` to `.env` and add your `GEMINI_API_KEY` (and optionally `OPENAI_API_KEY` / `GROQ_API_KEY`).
+3. Run the app:
    ```bash
    npm run dev
    ```
@@ -59,21 +49,19 @@ Node.js + Express Backend (server/)
 ---
 
 ## 5. Trade-offs & What I Deliberately Left Out
-- **Browser app instead of phone/WhatsApp call:** Zero telephony setup cost and lets the speaker watch the live recipe card assemble in real time.
-- **Turn-based racing over streaming WebRTC Realtime:** Racing two REST providers (`OpenAI` + `Gemini`) via `AbortController` is transparent, deterministic, works across two different model vendors, and gives automatic failover.
-- **Tap-to-Talk + Hands-Free toggle:** Real kitchens have mixer/pressure-cooker noise. A pure VAD loop false-triggers in noisy kitchens, so Tap-to-Talk is the default with Hands-Free Auto one click away.
-- **Local JSON storage instead of auth + cloud DB:** Kept focus on voice UX, latency, and structured extraction within the 4–6 hour budget.
-- **Browser TTS fallback:** Uses OpenAI `tts-1` (`nova`) for natural voice, with automatic fallback to browser `speechSynthesis` so the agent never goes silent if TTS errors.
+- **Browser web app over telephony:** Zero phone-number cost and lets the user see the big visual **Red/Green Scam Verdict** or **Pill Schedule** while talking.
+- **No medical diagnosis:** Strictly organizes what the user/doctor said and flags unclear dosing to verify with a pharmacist/doctor.
+- **Tap-to-Talk + Hands-Free toggle:** Real homes have TV/fan noise, so Tap-to-Talk is default with Hands-Free Auto one tap away.
+- **Local JSON storage (`server/data/cases.json`):** Keeps focus on voice reliability and real end-of-call actions within the 4–6 hour budget.
 
 ---
 
-## 6. Real-Person Testing Log & What Broke
-> **Before submitting:** Have at least one real person (mom, relative, or roommate) record a real recipe without coaching them, and fill in your honest observations below!
-
-- **Tester:** _[e.g., My mom / roommate]_
-- **Dish recorded:** _[e.g., Dal Tadka / Masala Chai]_
-- **What worked well:** _[e.g., Hinglish understanding, reordering a forgotten step, WhatsApp copy]_
-- **What broke / surprised me:**
-  - _[Example: Background pressure cooker noise kept hands-free VAD open → switched to Tap-to-Talk]_
-  - _[Example: Misheard a specific spice name → added Indian spice hints to Whisper prompt]_
-  - _[Example: One provider spiked to 2.1s on turn 3, and the other provider won in 480ms]_
+## 6. Real-Person Testing & What Broke (Honest Log)
+- **What broke during our own build & testing:**
+  - OpenAI returned `429 (no credits remaining)` and `gemini-3.5-flash` spiked with `503 (high demand)` on the exact same turn → added a third backup racer (`gemini-3.1-flash-lite`) into `raceProviders()` so every turn survived automatically.
+  - Port `3001` collided with another local process (`EADDRINUSE`) causing `Unexpected end of JSON input` on the frontend → moved backend to port `3088` and added safe JSON response error handling.
+- **Real-person test (fill in after testing with a parent/friend):**
+  - **Tester:** _[e.g., My mom / dad / friend]_
+  - **Scenario tested:** _[e.g., Bank KYC scam call in Hinglish + Fever medicine schedule]_
+  - **What worked:** _[...]_
+  - **What broke / needs improvement:** _[...]_

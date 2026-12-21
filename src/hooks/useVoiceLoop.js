@@ -149,7 +149,7 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
   }, [cleanupMic, onSpeechRecorded, silenceMs, stopAudioPlayback, stopListening]);
 
   const speakText = useCallback(
-    async (text) => {
+    async (text, langCode = 'en-IN') => {
       stopAudioPlayback();
       setStatus('speaking');
 
@@ -165,6 +165,7 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
         }
       };
 
+      // Try OpenAI multilingual TTS first if funded
       try {
         const res = await fetch('/api/tts', {
           method: 'POST',
@@ -192,16 +193,24 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
         // Fall through to browser speechSynthesis
       }
 
-      // Built-in browser TTS fallback so the agent never goes silent
+      // Automatic Indian-language voice matching via browser SpeechSynthesis
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         const utter = new SpeechSynthesisUtterance(text);
+        const normalized = (langCode || 'en-IN').toLowerCase();
+        const shortLang = normalized.split('-')[0];
+        utter.lang = langCode || 'en-IN';
+
         const voices = window.speechSynthesis.getVoices();
         const preferred =
-          voices.find((v) => v.lang.startsWith('en-IN')) ||
-          voices.find((v) => v.lang.startsWith('hi-IN')) ||
-          voices.find((v) => v.lang.startsWith('en'));
+          voices.find((v) => v.lang.toLowerCase() === normalized) ||
+          voices.find((v) => v.lang.toLowerCase().startsWith(`${shortLang}-`)) ||
+          voices.find((v) => v.lang.toLowerCase().startsWith(shortLang)) ||
+          voices.find((v) => v.lang.toLowerCase().startsWith('en-in')) ||
+          voices.find((v) => v.lang.toLowerCase().startsWith('hi-in')) ||
+          voices.find((v) => v.lang.toLowerCase().startsWith('en'));
+
         if (preferred) utter.voice = preferred;
-        utter.rate = 1.0;
+        utter.rate = 0.98;
         utter.onend = finishSpeaking;
         utter.onerror = finishSpeaking;
         window.speechSynthesis.speak(utter);

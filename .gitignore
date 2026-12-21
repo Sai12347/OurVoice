@@ -2,4 +2,5 @@ node_modules/
 dist/
 .env
 server/data/recipes.json
+server/data/cases.json
 *.log

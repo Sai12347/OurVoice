@@ -115,11 +115,11 @@ function safeParseJson(rawText) {
   return parsed;
 }
 
-async function callOpenAIChat(messages, recipe, signal) {
+async function callOpenAIChat(messages, caseData, signal) {
   const apiMessages = [
     {
       role: 'system',
-      content: `${SYSTEM_PROMPT}\n\nCURRENT RECIPE DRAFT JSON:\n${JSON.stringify(recipe)}`,
+      content: `${SYSTEM_PROMPT}\n\nCURRENT CASE STATE JSON:\n${JSON.stringify(caseData)}`,
     },
     ...messages.map((m) => ({ role: m.role, content: m.content })),
   ];
@@ -150,7 +150,7 @@ async function callOpenAIChat(messages, recipe, signal) {
   return safeParseJson(content);
 }
 
-async function callGeminiChat(messages, recipe, signal, model = GEMINI_CHAT_MODEL) {
+async function callGeminiChat(messages, caseData, signal, model = GEMINI_CHAT_MODEL) {
   const contents = messages.map((m) => ({
     role: m.role === 'assistant' ? 'model' : 'user',
     parts: [{ text: m.content }],
@@ -165,7 +165,7 @@ async function callGeminiChat(messages, recipe, signal, model = GEMINI_CHAT_MODE
       systemInstruction: {
         parts: [
           {
-            text: `${SYSTEM_PROMPT}\n\nCURRENT RECIPE DRAFT JSON:\n${JSON.stringify(recipe)}`,
+            text: `${SYSTEM_PROMPT}\n\nCURRENT CASE STATE JSON:\n${JSON.stringify(caseData)}`,
           },
         ],
       },
@@ -189,11 +189,11 @@ async function callGeminiChat(messages, recipe, signal, model = GEMINI_CHAT_MODE
   return safeParseJson(content);
 }
 
-async function callGroqChat(messages, recipe, signal) {
+async function callGroqChat(messages, caseData, signal) {
   const apiMessages = [
     {
       role: 'system',
-      content: `${SYSTEM_PROMPT}\n\nCURRENT RECIPE DRAFT JSON:\n${JSON.stringify(recipe)}`,
+      content: `${SYSTEM_PROMPT}\n\nCURRENT CASE STATE JSON:\n${JSON.stringify(caseData)}`,
     },
     ...messages.map((m) => ({ role: m.role, content: m.content })),
   ];
@@ -263,7 +263,7 @@ async function callOpenAITranscribe(audioBuffer, mimeType, filename, signal) {
   form.append('model', 'whisper-1');
   form.append(
     'prompt',
-    'Family cooking recipe conversation in English, Hinglish, or Hindi. Terms like tadka, jeera, haldi, katori, seeti, andaaza.'
+    'Multilingual Indian family safety and health conversation in any Indian language (Hindi, Telugu, Tamil, Kannada, Malayalam, Bengali, Marathi, Gujarati, Punjabi, Odia, Assamese, Urdu, English, Hinglish). Terms like OTP, KYC, UPI, digital arrest, tablet, doctor.'
   );
 
   const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
@@ -300,7 +300,7 @@ async function callGeminiTranscribe(audioBuffer, mimeType, signal, model = GEMIN
           role: 'user',
           parts: [
             {
-              text: 'Transcribe this kitchen recipe voice clip verbatim. Keep Hinglish/Hindi words natural (Roman script is fine if mixed with English). Return ONLY the spoken transcript, nothing else. If there is only silence or noise, return an empty string.',
+              text: 'Automatically detect the spoken language (supports ALL Indian languages: Hindi, Telugu, Tamil, Kannada, Malayalam, Bengali, Marathi, Gujarati, Punjabi, Odia, Assamese, Urdu, Konkani, Nepali, English, or mixed Hinglish/Tenglish/Tanglish) and transcribe this voice clip verbatim in its natural script. Return ONLY the spoken transcript, nothing else. If there is only silence or noise, return an empty string.',
             },
             {
               inlineData: {
@@ -334,7 +334,7 @@ async function callGroqTranscribe(audioBuffer, mimeType, filename, signal) {
   form.append('model', 'whisper-large-v3-turbo');
   form.append(
     'prompt',
-    'Family cooking recipe conversation in English, Hinglish, or Hindi. Terms like tadka, jeera, haldi, katori, seeti, andaaza.'
+    'Multilingual Indian family safety and health conversation in any Indian language (Hindi, Telugu, Tamil, Kannada, Malayalam, Bengali, Marathi, Gujarati, Punjabi, Odia, Assamese, Urdu, English, Hinglish). Terms like OTP, KYC, UPI, digital arrest, tablet, doctor.'
   );
 
   const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
