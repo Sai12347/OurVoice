@@ -54,7 +54,7 @@ All runtime agent & transcription prompts live in the repository:
 - **Multilingual STT Prompt:** [`server/providers.js`](server/providers.js) (`callGeminiTranscribe`, `callOpenAITranscribe`, `callGroqTranscribe` — zero-dropdown auto-detection for all Indian languages + code-switched speech).
 
 ### How I Iterated & Directed the Build
-1. **Project Identity & Core Architecture:** Named the app **OurVoice** (human, approachable) and designed a **Dual-API Speed Racing** backend (`Promise.any` + `AbortController`) so whichever provider responds fastest wins and cancels the slower call.
+1. **Project Identity & Core Architecture:** Named the app **OurVoice**  and designed a **Dual-API Speed Racing** backend (`Promise.any` + `AbortController`) so whichever provider responds fastest wins and cancels the slower call.
 2. **Pivoting to a Real Unprevented Problem:** Questioned whether a recipe recorder was painful enough, and pivoted to combining **Scam Call/Email Protection + Health & Medicine Care** in one voice button for parents/families.
 3. **Zero-Friction Multilingual UX:** Added **automatic Indian language detection** across all major Indian languages (Hindi, Telugu, Tamil, Kannada, Malayalam, Bengali, Marathi, Gujarati, Punjabi, Odia, Assamese, Urdu, English) so users never select a language — the AI detects it and speaks back in the same language.
 4. **Next-Time Scam Prevention:** Added the side-by-side **Fake vs. Genuine** comparison card so users don't just get a warning once — they learn how real banks/employers/UPI behave vs. scammers.
