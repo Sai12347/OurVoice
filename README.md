@@ -1,6 +1,7 @@
 # OurVoice — Family Scam & Health Voice Guard
 
-**Option Chosen:** Option 1 — Build a Voice Agent
+**Option Chosen:** Option 1 — Build a Voice Agent  
+**Live Demo:** https://ourvoice-2bgg.onrender.com *(Render free tier — first load may take ~30–50s to wake up)*
 
 ## 1. The Real Unprevented Problem & Why Talking Is the Right Way
 When parents or elders are home alone, two preventable emergencies happen every week:
@@ -80,3 +81,18 @@ All runtime agent & transcription prompts live in the repository:
     1. **Health:** Asked about a gastric problem he has been dealing with — OurVoice kept its guidance calm and non-diagnostic, organized practical care steps & warning signs to watch for, and listed questions to confirm with a doctor.
     2. **Scam:** Described a suspicious recurring email he gets daily from the **same email address** but with **different offers every day** (SBI credit card one day, HDFC credit card the next, then a job application link). OurVoice flagged it as a phishing/lead-harvesting scam pattern, explained why genuine banks (SBI/HDFC) and employers never send offers from the same third-party address in the **Fake vs. Genuine** guide, and generated a ready-to-share warning & reporting steps.
   - **Observations:** Auto-saved both conversations to the Family Log with full history, and the friend immediately understood the side-by-side **Fake vs. Genuine** breakdown for spotting spoofed/bulk-phishing senders next time.
+
+---
+
+## 8. What I Would Build Next (With One More Week)
+- **Phone / WhatsApp Voice Number:** Connect Twilio/Exotel + WebRTC streaming so elders can just dial a number without opening a browser.
+- **Camera + Voice Input:** Let parents point their phone camera at a medicine strip or suspicious SMS/email screenshot while talking.
+- **Dedicated Indian Regional TTS:** Add streaming Indian-language TTS (e.g., Sarvam Bulbul) so regional voices sound identical across all phones and laptops instead of relying on browser `speechSynthesis`.
+- **Multi-user Persistence:** Replace local JSON (`server/data/cases.json`) with Postgres + S3/R2 audio storage and per-family auth for 1,000+ users.
+
+---
+
+## 9. Tools & AI Systems Used
+- **Stack:** React + Vite, Node.js + Express, Web Audio API (`MediaRecorder` + RMS silence detection), native `fetch` + `AbortController`, local JSON + `localStorage` persistence, deployed on Render.
+- **Models & Voice APIs:** Google Gemini (`gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`), OpenAI REST API (`gpt-4o-mini`, `whisper-1`, `tts-1`), optional Groq support, and browser `speechSynthesis` locale-matched fallback.
+- **AI Coding Assistant:** Google Antigravity (used to scaffold, iterate, and debug quickly; all product decisions, prompts, and live debugging verified end-to-end).
