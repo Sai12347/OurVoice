@@ -48,7 +48,21 @@ Voice UX breaks when a single API spikes or fails. On every **Speech-to-Text (`/
 
 ---
 
-## 5. Trade-offs & What I Deliberately Left Out
+## 5. Prompts & Development Iteration Log
+All runtime agent & transcription prompts live in the repository:
+- **Voice Agent System Prompt:** [`server/prompt.js`](server/prompt.js) (`SYSTEM_PROMPT` — enforces 1–2 sentence calm spoken replies, automatic Indian language detection + native script replies, strict JSON output, non-diagnostic health guidance, and Fake-vs-Genuine scam comparisons).
+- **Multilingual STT Prompt:** [`server/providers.js`](server/providers.js) (`callGeminiTranscribe`, `callOpenAITranscribe`, `callGroqTranscribe` — zero-dropdown auto-detection for all Indian languages + code-switched speech).
+
+### How I Iterated & Directed the Build
+1. **Project Identity & Core Architecture:** Named the app **OurVoice** (human, approachable) and designed a **Dual-API Speed Racing** backend (`Promise.any` + `AbortController`) so whichever provider responds fastest wins and cancels the slower call.
+2. **Pivoting to a Real Unprevented Problem:** Questioned whether a recipe recorder was painful enough, and pivoted to combining **Scam Call/Email Protection + Health & Medicine Care** in one voice button for parents/families.
+3. **Zero-Friction Multilingual UX:** Added **automatic Indian language detection** across all major Indian languages (Hindi, Telugu, Tamil, Kannada, Malayalam, Bengali, Marathi, Gujarati, Punjabi, Odia, Assamese, Urdu, English) so users never select a language — the AI detects it and speaks back in the same language.
+4. **Next-Time Scam Prevention:** Added the side-by-side **Fake vs. Genuine** comparison card so users don't just get a warning once — they learn how real banks/employers/UPI behave vs. scammers.
+5. **Full Automatic History:** Upgraded storage so every turn, transcript, detected language, and voice clip auto-saves to `server/data/cases.json` + `localStorage` without clicking Save.
+
+---
+
+## 6. Trade-offs & What I Deliberately Left Out
 - **Browser web app over telephony:** Zero phone-number cost and lets the user see the big visual **Red/Green Scam Verdict** or **Pill Schedule** while talking.
 - **No medical diagnosis:** Strictly organizes what the user/doctor said and flags unclear dosing to verify with a pharmacist/doctor.
 - **Tap-to-Talk + Hands-Free toggle:** Real homes have TV/fan noise, so Tap-to-Talk is default with Hands-Free Auto one tap away.
@@ -56,7 +70,7 @@ Voice UX breaks when a single API spikes or fails. On every **Speech-to-Text (`/
 
 ---
 
-## 6. Real-Person Testing & What Broke (Honest Log)
+## 7. Real-Person Testing & What Broke (Honest Log)
 - **What broke during our own build & testing:**
   - OpenAI returned `429 (no credits remaining)` and `gemini-3.5-flash` spiked with `503 (high demand)` on the exact same turn → added a third backup racer (`gemini-3.1-flash-lite`) into `raceProviders()` so every turn survived automatically.
   - Port `3001` collided with another local process (`EADDRINUSE`) causing `Unexpected end of JSON input` on the frontend → moved backend to port `3088` and added safe JSON response error handling.
