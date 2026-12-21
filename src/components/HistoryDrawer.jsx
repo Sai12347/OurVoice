@@ -42,8 +42,15 @@ export function HistoryDrawer({ open, cases, onClose, onSelect, onDelete }) {
                 </div>
                 <div style={{ fontSize: '0.78rem', color: '#6f5f53', marginTop: 3 }}>
                   {item.mode === 'scam'
-                    ? `${item.riskLevel || 'Checked'} · ${item.redFlags?.length || 0} red flags`
-                    : `${item.medicines?.length || 0} medicines · ${item.warningSigns?.length || 0} warning signs`}
+                    ? `${item.riskLevel || 'Scam Check'} · ${item.redFlags?.length || 0} red flags`
+                    : item.mode === 'health'
+                      ? `${item.medicines?.length || 0} medicines · ${item.warningSigns?.length || 0} warning signs`
+                      : 'General conversation'}
+                  {item.detectedLanguage?.name ? ` · ${item.detectedLanguage.name}` : ''}
+                </div>
+                <div style={{ fontSize: '0.72rem', color: '#8a7a6d', marginTop: 2 }}>
+                  {item.messages?.length ? `${item.messages.length} msgs · ` : ''}
+                  {item.savedAt ? new Date(item.savedAt).toLocaleString() : 'Auto-saved'}
                 </div>
               </div>
               <button

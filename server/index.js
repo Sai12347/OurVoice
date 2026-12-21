@@ -98,8 +98,8 @@ app.get('/api/cases', (_req, res) => {
 
 app.post('/api/cases', (req, res) => {
   const { caseData } = req.body;
-  if (!caseData || (!caseData.title && caseData.mode === 'general')) {
-    return res.status(400).json({ error: 'Nothing to save yet — describe a scam call or health/medicine question first.' });
+  if (!caseData) {
+    return res.status(400).json({ error: 'caseData is required' });
   }
   const saved = saveCase(caseData);
   res.json({ caseData: saved });

@@ -6,7 +6,10 @@ import { RaceTelemetry } from './components/RaceTelemetry.jsx';
 import { ActionCard } from './components/ActionCard.jsx';
 import { HistoryDrawer } from './components/HistoryDrawer.jsx';
 
+const STORAGE_KEY = 'ourvoice_active_session_v1';
+
 const EMPTY_CASE = {
+  id: '',
   mode: 'general',
   title: '',
   personName: '',
@@ -23,6 +26,8 @@ const EMPTY_CASE = {
   warningSigns: [],
   questionsForDoctor: [],
   voiceClips: [],
+  messages: [],
+  detectedLanguage: null,
   isComplete: false,
 };
 
@@ -62,7 +67,22 @@ export default function App() {
   messagesRef.current = messages;
   caseRef.current = caseData;
 
+  // Restore active session on reload + load all saved history from backend
   useEffect(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const restored = JSON.parse(raw);
+        if (restored?.caseData) setCaseData(restored.caseData);
+        if (Array.isArray(restored?.messages) && restored.messages.length > 0) {
+          setMessages(restored.messages);
+        }
+        if (restored?.detectedLang) setDetectedLang(restored.detectedLang);
+      }
+    } catch {
+      // ignore corrupted local storage
+    }
+
     fetch('/api/health')
       .then((r) => r.json())
       .then(setHealth)
@@ -72,6 +92,37 @@ export default function App() {
       .then((r) => r.json())
       .then((d) => setSavedCases(d.cases || []))
       .catch(() => {});
+  }, []);
+
+  // Auto-persist active session to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ caseData, messages, detectedLang })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [caseData, messages, detectedLang]);
+
+  const persistSessionToServer = useCallback(async (sessionPayload) => {
+    try {
+      const res = await fetch('/api/cases', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ caseData: sessionPayload }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data.caseData) {
+        setSavedCases((prev) => [data.caseData, ...prev.filter((c) => c.id !== data.caseData.id)]);
+        return data.caseData;
+      }
+    } catch {
+      // keep silent during background auto-save
+    }
+    return null;
   }, []);
 
   useEffect(() => {
@@ -103,27 +154,37 @@ export default function App() {
       }
       if (!res.ok) throw new Error(data.error || `Chat request failed (${res.status})`);
 
-      setCaseData({
-        ...data.caseData,
-        voiceClips: caseRef.current.voiceClips || [],
-      });
-      if (data.telemetry) {
-        setRaceHistory((prev) => [{ stage: 'LLM', ...data.telemetry }, ...prev].slice(0, 20));
-      }
-
-      if (data.detectedLanguage) {
-        setDetectedLang(data.detectedLanguage);
-      }
-
-      setMessages((prev) => [
-        ...prev,
+      const sessionId = caseRef.current.id || `case_${Date.now()}`;
+      const updatedMessages = [
+        ...nextMessages,
         {
           role: 'assistant',
           content: data.reply,
           detectedLanguage: data.detectedLanguage,
           telemetry: data.telemetry,
         },
-      ]);
+      ];
+
+      const fullSession = {
+        ...data.caseData,
+        id: sessionId,
+        voiceClips: caseRef.current.voiceClips || [],
+        messages: updatedMessages,
+        detectedLanguage: data.detectedLanguage || caseRef.current.detectedLanguage || null,
+      };
+
+      setCaseData(fullSession);
+      if (data.telemetry) {
+        setRaceHistory((prev) => [{ stage: 'LLM', ...data.telemetry }, ...prev].slice(0, 20));
+      }
+      if (data.detectedLanguage) {
+        setDetectedLang(data.detectedLanguage);
+      }
+
+      setMessages(updatedMessages);
+
+      // Automatically save every conversation turn to persistent server history
+      persistSessionToServer(fullSession);
 
       await speakFn(data.reply, data.detectedLanguage?.code || 'en-IN');
     } catch (err) {
@@ -131,7 +192,7 @@ export default function App() {
       return false;
     }
     return true;
-  }, []);
+  }, [persistSessionToServer]);
 
   const handleSpeechRecorded = useCallback(
     async (audioBlob) => {
@@ -214,15 +275,15 @@ export default function App() {
   const handleSaveCase = async () => {
     setSaving(true);
     try {
-      const res = await fetch('/api/cases', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ caseData }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to save');
-      setCaseData(data.caseData);
-      setSavedCases((prev) => [data.caseData, ...prev.filter((c) => c.id !== data.caseData.id)]);
+      const payload = {
+        ...caseRef.current,
+        id: caseRef.current.id || `case_${Date.now()}`,
+        messages: messagesRef.current,
+        detectedLanguage: detectedLang,
+      };
+      const saved = await persistSessionToServer(payload);
+      if (!saved) throw new Error('Failed to save');
+      setCaseData(saved);
       setSavedToast(true);
       setTimeout(() => setSavedToast(false), 2000);
     } catch (err) {
@@ -241,7 +302,13 @@ export default function App() {
     voice.stopAudioPlayback();
     setCaseData(EMPTY_CASE);
     setMessages([WELCOME_MSG]);
+    setDetectedLang(null);
     setError('');
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore
+    }
   };
 
   return (
@@ -353,6 +420,12 @@ export default function App() {
         onClose={() => setDrawerOpen(false)}
         onSelect={(item) => {
           setCaseData(item);
+          if (Array.isArray(item.messages) && item.messages.length > 0) {
+            setMessages(item.messages);
+          } else {
+            setMessages([WELCOME_MSG]);
+          }
+          setDetectedLang(item.detectedLanguage || null);
           setDrawerOpen(false);
         }}
         onDelete={handleDeleteCase}
