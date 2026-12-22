@@ -63,9 +63,16 @@ export default function App() {
   const messagesRef = useRef(messages);
   const caseRef = useRef(caseData);
   const transcriptEndRef = useRef(null);
+  const toastTimerRef = useRef(null);
 
   messagesRef.current = messages;
   caseRef.current = caseData;
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   // Restore active session on reload + load all saved history from backend
   useEffect(() => {
@@ -274,6 +281,7 @@ export default function App() {
   };
 
   const handleQuickStart = async (promptText) => {
+    if (voice.status === 'thinking') return;
     voice.unlockAudio();
     voice.setStatus('thinking');
     const ok = await sendTurn(promptText, voice.speakText);
@@ -293,7 +301,8 @@ export default function App() {
       if (!saved) throw new Error('Failed to save');
       setCaseData(saved);
       setSavedToast(true);
-      setTimeout(() => setSavedToast(false), 2000);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => setSavedToast(false), 2000);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -302,16 +311,23 @@ export default function App() {
   };
 
   const handleDeleteCase = async (id) => {
-    await fetch(`/api/cases/${id}`, { method: 'DELETE' });
-    setSavedCases((prev) => prev.filter((c) => c.id !== id));
+    try {
+      const res = await fetch(`/api/cases/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Failed to delete saved case');
+      setSavedCases((prev) => prev.filter((c) => c.id !== id));
+    } catch (err) {
+      setError(err.message);
+    }
   };
 
   const handleNewCheck = () => {
+    voice.cancelListening();
     voice.stopAudioPlayback();
     setCaseData(EMPTY_CASE);
     setMessages([WELCOME_MSG]);
     setDetectedLang(null);
     setError('');
+    voice.clearMicError();
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch {
@@ -352,7 +368,14 @@ export default function App() {
       {(error || voice.micError) && (
         <div className="error-banner">
           <span>{error || voice.micError}</span>
-          <button type="button" className="btn" onClick={() => setError('')}>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setError('');
+              voice.clearMicError();
+            }}
+          >
             Dismiss
           </button>
         </div>

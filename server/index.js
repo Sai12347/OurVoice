@@ -53,23 +53,37 @@ app.post('/api/transcribe', upload.single('audio'), async (req, res) => {
 // Dual-API Raced Conversational Turn + Live Scam/Health Case Extraction
 app.post('/api/chat', async (req, res) => {
   try {
-    const { messages = [], caseData = EMPTY_CASE, spokenLanguage = null } = req.body;
+    const { messages = [], caseData = EMPTY_CASE, spokenLanguage = null } = req.body || {};
     if (!Array.isArray(messages) || messages.length === 0) {
       return res.status(400).json({ error: 'messages array is required' });
     }
 
-    const enrichedMessages = [...messages];
-    if (spokenLanguage?.name && enrichedMessages.length > 0) {
-      const last = enrichedMessages[enrichedMessages.length - 1];
+    const sanitizedMessages = messages
+      .filter(
+        (m) =>
+          m &&
+          (m.role === 'user' || m.role === 'assistant') &&
+          typeof m.content === 'string' &&
+          m.content.trim().length > 0
+      )
+      .slice(-24)
+      .map((m) => ({ role: m.role, content: m.content.trim() }));
+
+    if (sanitizedMessages.length === 0) {
+      return res.status(400).json({ error: 'At least one valid message is required' });
+    }
+
+    if (spokenLanguage?.name && sanitizedMessages.length > 0) {
+      const last = sanitizedMessages[sanitizedMessages.length - 1];
       if (last.role === 'user') {
-        enrichedMessages[enrichedMessages.length - 1] = {
+        sanitizedMessages[sanitizedMessages.length - 1] = {
           ...last,
           content: `[User's spoken audio language detected: ${spokenLanguage.name} (${spokenLanguage.code}) — YOU MUST REPLY IN ${spokenLanguage.name}!] ${last.content}`,
         };
       }
     }
 
-    const { result, telemetry } = await raceChat(enrichedMessages, caseData);
+    const { result, telemetry } = await raceChat(sanitizedMessages, caseData);
     const updatedCase = mergeCaseUpdate(caseData, result.case_update);
 
     res.json({
@@ -106,21 +120,52 @@ app.post('/api/tts', async (req, res) => {
 
 // Local Family Safety & Health Log Persistence
 app.get('/api/cases', (_req, res) => {
-  res.json({ cases: listCases() });
+  try {
+    res.json({ cases: listCases() });
+  } catch (err) {
+    console.error('[cases list error]', err.message);
+    res.status(500).json({ error: 'Failed to load saved cases' });
+  }
 });
 
 app.post('/api/cases', (req, res) => {
-  const { caseData } = req.body;
-  if (!caseData) {
-    return res.status(400).json({ error: 'caseData is required' });
+  try {
+    const { caseData } = req.body || {};
+    if (!caseData || typeof caseData !== 'object') {
+      return res.status(400).json({ error: 'caseData object is required' });
+    }
+    const saved = saveCase(caseData);
+    res.json({ caseData: saved });
+  } catch (err) {
+    console.error('[cases save error]', err.message);
+    res.status(500).json({ error: 'Failed to save case' });
   }
-  const saved = saveCase(caseData);
-  res.json({ caseData: saved });
 });
 
 app.delete('/api/cases/:id', (req, res) => {
-  const removed = deleteCase(req.params.id);
-  res.json({ ok: removed });
+  try {
+    const removed = deleteCase(req.params.id);
+    if (!removed) {
+      return res.status(404).json({ error: 'Case not found' });
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[cases delete error]', err.message);
+    res.status(500).json({ error: 'Failed to delete case' });
+  }
+});
+
+// Clean JSON error handler (e.g. multer file-size limit, invalid JSON body)
+app.use((err, _req, res, _next) => {
+  if (err instanceof multer.MulterError) {
+    const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+    return res.status(status).json({ error: err.message });
+  }
+  if (err?.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Invalid JSON request body' });
+  }
+  console.error('[server error]', err?.message || err);
+  res.status(500).json({ error: 'Internal server error' });
 });
 
 // Serve built frontend in production

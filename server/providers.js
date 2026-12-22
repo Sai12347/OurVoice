@@ -24,26 +24,47 @@ export function getProviderConfig() {
   };
 }
 
+const PROVIDER_TIMEOUT_MS = Number(process.env.PROVIDER_TIMEOUT_MS) || 25000;
+
 /**
  * Core Dual-API Racing Engine (Request Hedging)
- * Fires all configured providers in parallel with individual AbortControllers.
+ * Fires all configured providers in parallel with individual AbortControllers and timeouts.
  * Whichever returns a valid result FIRST wins immediately; slower requests are aborted.
- * If one provider fails (rate limit / network error), automatically falls back to the other.
+ * If one provider fails (rate limit / timeout / network error), automatically falls back to the other.
  */
-async function raceProviders(tasks) {
+async function raceProviders(tasks, timeoutMs = PROVIDER_TIMEOUT_MS) {
   if (tasks.length === 0) {
     throw new Error('No AI providers configured. Add OPENAI_API_KEY and/or GEMINI_API_KEY in .env');
   }
 
   const controllers = new Map();
+  const timers = new Map();
   const providerStats = {};
   const startTimes = new Map();
 
   for (const task of tasks) {
-    controllers.set(task.name, new AbortController());
+    const controller = new AbortController();
+    controllers.set(task.name, controller);
     providerStats[task.name] = { status: 'running', ms: null };
     startTimes.set(task.name, performance.now());
+    timers.set(
+      task.name,
+      setTimeout(() => {
+        if (providerStats[task.name].status === 'running') {
+          providerStats[task.name] = { status: 'timeout', ms: timeoutMs, error: `Timed out after ${timeoutMs}ms` };
+          controller.abort();
+        }
+      }, timeoutMs)
+    );
   }
+
+  const clearTaskTimer = (name) => {
+    const timer = timers.get(name);
+    if (timer) {
+      clearTimeout(timer);
+      timers.delete(name);
+    }
+  };
 
   let winnerName = null;
   let errorsCount = 0;
@@ -53,12 +74,14 @@ async function raceProviders(tasks) {
     return task
       .run(controller.signal)
       .then((result) => {
+        clearTaskTimer(task.name);
         const ms = Math.round(performance.now() - startTimes.get(task.name));
         if (!winnerName) {
           winnerName = task.name;
           providerStats[task.name] = { status: 'won', ms };
           // Immediately abort all slower in-flight providers
           for (const [otherName, otherCtrl] of controllers.entries()) {
+            clearTaskTimer(otherName);
             if (otherName !== task.name && providerStats[otherName].status === 'running') {
               otherCtrl.abort();
               providerStats[otherName] = { status: 'aborted', ms };
@@ -80,8 +103,11 @@ async function raceProviders(tasks) {
         throw new Error(`${task.name} finished after ${winnerName}`);
       })
       .catch((err) => {
+        clearTaskTimer(task.name);
         const ms = Math.round(performance.now() - startTimes.get(task.name));
-        if (err.name === 'AbortError' || providerStats[task.name].status === 'aborted') {
+        if (providerStats[task.name].status === 'timeout') {
+          errorsCount += 1;
+        } else if (err.name === 'AbortError' || providerStats[task.name].status === 'aborted') {
           providerStats[task.name] = { status: 'aborted', ms };
         } else {
           errorsCount += 1;
@@ -93,11 +119,15 @@ async function raceProviders(tasks) {
 
   try {
     return await Promise.any(racedPromises);
-  } catch (aggErr) {
+  } catch {
     const details = Object.entries(providerStats)
       .map(([k, v]) => `${k}: ${v.error || v.status}`)
       .join(' | ');
     throw new Error(`All providers failed (${details})`);
+  } finally {
+    for (const name of timers.keys()) {
+      clearTaskTimer(name);
+    }
   }
 }
 
@@ -156,11 +186,14 @@ async function callGeminiChat(messages, caseData, signal, model = GEMINI_CHAT_MO
     parts: [{ text: m.content }],
   }));
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': process.env.GEMINI_API_KEY,
+    },
     body: JSON.stringify({
       systemInstruction: {
         parts: [
@@ -224,31 +257,31 @@ async function callGroqChat(messages, caseData, signal) {
   return safeParseJson(content);
 }
 
-export async function raceChat(messages, recipe) {
+export async function raceChat(messages, caseData) {
   const cfg = getProviderConfig();
   const tasks = [];
 
   if (cfg.groq) {
     tasks.push({
       name: 'groq',
-      run: (signal) => callGroqChat(messages, recipe, signal),
+      run: (signal) => callGroqChat(messages, caseData, signal),
     });
   }
   if (cfg.openai) {
     tasks.push({
       name: 'openai',
-      run: (signal) => callOpenAIChat(messages, recipe, signal),
+      run: (signal) => callOpenAIChat(messages, caseData, signal),
     });
   }
   if (cfg.gemini) {
     tasks.push({
       name: 'gemini',
-      run: (signal) => callGeminiChat(messages, recipe, signal, GEMINI_CHAT_MODEL),
+      run: (signal) => callGeminiChat(messages, caseData, signal, GEMINI_CHAT_MODEL),
     });
     if (GEMINI_BACKUP_MODEL && GEMINI_BACKUP_MODEL !== GEMINI_CHAT_MODEL) {
       tasks.push({
         name: 'gemini-lite',
-        run: (signal) => callGeminiChat(messages, recipe, signal, GEMINI_BACKUP_MODEL),
+        run: (signal) => callGeminiChat(messages, caseData, signal, GEMINI_BACKUP_MODEL),
       });
     }
   }
@@ -289,11 +322,14 @@ async function callOpenAITranscribe(audioBuffer, mimeType, filename, signal) {
 async function callGeminiTranscribe(audioBuffer, mimeType, signal, model = GEMINI_CHAT_MODEL) {
   const base64Audio = audioBuffer.toString('base64');
   const cleanMime = (mimeType || 'audio/webm').split(';')[0];
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': process.env.GEMINI_API_KEY,
+    },
     body: JSON.stringify({
       contents: [
         {
@@ -429,11 +465,14 @@ function pcm16ToWav(pcmBuffer, sampleRate = 24000, channels = 1) {
 }
 
 async function callGeminiTTS(text, signal, model = 'gemini-2.5-flash-preview-tts', languageName = '') {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
   const langPrompt = languageName ? `in natural ${languageName}` : 'naturally in the exact language of the text';
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': process.env.GEMINI_API_KEY,
+    },
     body: JSON.stringify({
       contents: [{ parts: [{ text: `Speak this calmly, warmly, and ${langPrompt}: ${text}` }] }],
       generationConfig: {

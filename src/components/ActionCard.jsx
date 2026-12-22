@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ShieldAlert,
   ShieldCheck,
@@ -91,6 +91,15 @@ function buildHealthWhatsAppText(c) {
   return lines.join('\n');
 }
 
+function parseDurationDays(durationStr) {
+  if (!durationStr || typeof durationStr !== 'string') return 7;
+  const weekMatch = durationStr.match(/(\d+)\s*week/i);
+  if (weekMatch) return Math.min(90, Math.max(1, Number(weekMatch[1]) * 7));
+  const dayMatch = durationStr.match(/(\d+)\s*day/i);
+  if (dayMatch) return Math.min(90, Math.max(1, Number(dayMatch[1])));
+  return 7;
+}
+
 function downloadMedicineIcs(c) {
   const now = new Date();
   const pad = (n) => String(n).padStart(2, '0');
@@ -105,6 +114,7 @@ function downloadMedicineIcs(c) {
     if (t.includes('evening') || t.includes('shaam')) hours.push('180000');
     if (t.includes('night') || t.includes('dinner') || t.includes('raat') || t.includes('bed')) hours.push('210000');
     if (hours.length === 0) hours.push('090000');
+    const countDays = parseDurationDays(m.duration);
 
     hours.forEach((hh, hIdx) => {
       const desc = [m.dosage, m.foodRule, m.duration].filter(Boolean).join(' | ');
@@ -114,7 +124,7 @@ function downloadMedicineIcs(c) {
           `UID:ourvoice-${Date.now()}-${idx}-${hIdx}@ourvoice.local`,
           `DTSTART:${ymd}T${hh}`,
           `DURATION:PT15M`,
-          `RRULE:FREQ=DAILY;COUNT=7`,
+          `RRULE:FREQ=DAILY;COUNT=${countDays}`,
           `SUMMARY:Take ${m.name}${m.dosage ? ` (${m.dosage})` : ''}`,
           `DESCRIPTION:${desc || 'Medicine reminder created by OurVoice'}`,
           'END:VEVENT',
@@ -144,6 +154,25 @@ export function ActionCard({ caseData, onSave, saving, savedToast, onQuickStart 
   const [copiedKey, setCopiedKey] = useState('');
   const [playingClipId, setPlayingClipId] = useState(null);
   const clipAudioRef = useRef(null);
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => {
+    if (clipAudioRef.current) {
+      clipAudioRef.current.pause();
+      clipAudioRef.current = null;
+      setPlayingClipId(null);
+    }
+  }, [caseData.id]);
+
+  useEffect(() => {
+    return () => {
+      if (clipAudioRef.current) {
+        clipAudioRef.current.pause();
+        clipAudioRef.current = null;
+      }
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const toggleClip = (clip) => {
     if (clipAudioRef.current) {
@@ -163,9 +192,25 @@ export function ActionCard({ caseData, onSave, saving, savedToast, onQuickStart 
   };
 
   const copyText = async (key, text) => {
-    await navigator.clipboard.writeText(text);
-    setCopiedKey(key);
-    setTimeout(() => setCopiedKey(''), 2000);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopiedKey(key);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedKey(''), 2000);
+    } catch {
+      // ignore clipboard denial on insecure context
+    }
   };
 
   const openWhatsApp = (text) => {
@@ -189,7 +234,7 @@ export function ActionCard({ caseData, onSave, saving, savedToast, onQuickStart 
           <h3 className="serif">One Voice Button for Family Safety & Health</h3>
           <p style={{ maxWidth: 480, margin: '0 auto', lineHeight: 1.55 }}>
             Got a scary bank/UPI/police call? Or confused after a doctor visit about your medicines?
-            Just speak naturally in <strong>English, Hinglish, or Hindi</strong>. OurVoice listens,
+            Just speak naturally in <strong>any Indian language</strong> (Telugu, Hindi, Tamil, Kannada, Malayalam, Bengali, Marathi, Gujarati, Punjabi, or English). OurVoice listens,
             protects you, and creates an actionable WhatsApp alert, 1930 report, or Calendar pill schedule.
           </p>
 

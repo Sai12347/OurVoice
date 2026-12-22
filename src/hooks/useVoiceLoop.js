@@ -24,9 +24,16 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
   const silenceStartRef = useRef(null);
   const handsFreeRef = useRef(handsFree);
   const statusRef = useRef(status);
+  const ttsAbortRef = useRef(null);
+  const playbackTokenRef = useRef(0);
+  const safetyTimerRef = useRef(null);
+  const handsFreeTimerRef = useRef(null);
+  const discardRecordingRef = useRef(false);
 
   handsFreeRef.current = handsFree;
   statusRef.current = status;
+
+  const clearMicError = useCallback(() => setMicError(''), []);
 
   const getSharedAudio = useCallback(() => {
     if (!audioElRef.current) {
@@ -70,6 +77,19 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
   }, [getSharedAudio]);
 
   const stopAudioPlayback = useCallback(() => {
+    playbackTokenRef.current += 1;
+    if (ttsAbortRef.current) {
+      ttsAbortRef.current.abort();
+      ttsAbortRef.current = null;
+    }
+    if (safetyTimerRef.current) {
+      clearTimeout(safetyTimerRef.current);
+      safetyTimerRef.current = null;
+    }
+    if (handsFreeTimerRef.current) {
+      clearTimeout(handsFreeTimerRef.current);
+      handsFreeTimerRef.current = null;
+    }
     if (audioElRef.current) {
       audioElRef.current.onended = null;
       audioElRef.current.onerror = null;
@@ -107,6 +127,17 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
     }
   }, []);
 
+  const cancelListening = useCallback(() => {
+    discardRecordingRef.current = true;
+    const rec = mediaRecorderRef.current;
+    if (rec && rec.state === 'recording') {
+      rec.stop();
+    } else {
+      cleanupMic();
+      setStatus('idle');
+    }
+  }, [cleanupMic]);
+
   const startListening = useCallback(async () => {
     setMicError('');
     // Barge-in: immediately interrupt any playing assistant voice
@@ -139,9 +170,11 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
       };
 
       recorder.onstop = async () => {
+        const shouldDiscard = discardRecordingRef.current;
+        discardRecordingRef.current = false;
         const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
         cleanupMic();
-        if (blob.size < 1800) {
+        if (shouldDiscard || blob.size < 1800) {
           setStatus('idle');
           return;
         }
@@ -201,14 +234,19 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
   const speakText = useCallback(
     async (text, langCode = 'en-IN', languageName = '') => {
       stopAudioPlayback();
+      const token = playbackTokenRef.current;
+      const ttsController = new AbortController();
+      ttsAbortRef.current = ttsController;
       setStatus('speaking');
 
       const finishSpeaking = () => {
+        if (playbackTokenRef.current !== token) return;
         setStatus('idle');
         if (handsFreeRef.current) {
           // Small breathing room before re-opening mic in hands-free mode
-          setTimeout(() => {
-            if (handsFreeRef.current && statusRef.current === 'idle') {
+          handsFreeTimerRef.current = setTimeout(() => {
+            handsFreeTimerRef.current = null;
+            if (playbackTokenRef.current === token && handsFreeRef.current && statusRef.current === 'idle') {
               startListening();
             }
           }, 350);
@@ -221,10 +259,14 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text, languageName }),
+          signal: ttsController.signal,
         });
+
+        if (playbackTokenRef.current !== token) return;
 
         if (res.ok) {
           const blob = await res.blob();
+          if (playbackTokenRef.current !== token) return;
           const url = URL.createObjectURL(blob);
           currentUrlRef.current = url;
           const audio = getSharedAudio();
@@ -247,9 +289,18 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
           await audio.play();
           return;
         }
-      } catch {
+      } catch (err) {
+        if (err?.name === 'AbortError' || playbackTokenRef.current !== token) {
+          return;
+        }
         // Fall through to browser speechSynthesis
+      } finally {
+        if (ttsAbortRef.current === ttsController) {
+          ttsAbortRef.current = null;
+        }
       }
+
+      if (playbackTokenRef.current !== token) return;
 
       // 2. Unlocked browser SpeechSynthesis fallback (with safety timeout so mobile never gets stuck)
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -257,10 +308,13 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
         const doneOnce = () => {
           if (finished) return;
           finished = true;
-          clearTimeout(safetyTimer);
+          if (safetyTimerRef.current) {
+            clearTimeout(safetyTimerRef.current);
+            safetyTimerRef.current = null;
+          }
           finishSpeaking();
         };
-        const safetyTimer = setTimeout(doneOnce, Math.max(6000, text.length * 110));
+        safetyTimerRef.current = setTimeout(doneOnce, Math.max(6000, text.length * 110));
 
         const utter = new SpeechSynthesisUtterance(text);
         const normalized = (langCode || 'en-IN').toLowerCase();
@@ -290,6 +344,7 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
 
   useEffect(() => {
     return () => {
+      discardRecordingRef.current = true;
       stopAudioPlayback();
       cleanupMic();
     };
@@ -300,9 +355,11 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
     setStatus,
     micLevel,
     micError,
+    clearMicError,
     unlockAudio,
     startListening,
     stopListening,
+    cancelListening,
     stopAudioPlayback,
     speakText,
   };

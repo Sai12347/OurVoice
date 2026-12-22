@@ -15,19 +15,31 @@ function ensureStore() {
   }
 }
 
+function writeStoreAtomic(records) {
+  ensureStore();
+  const tmpFile = `${DATA_FILE}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpFile, JSON.stringify(records, null, 2), 'utf8');
+  fs.renameSync(tmpFile, DATA_FILE);
+}
+
 export function listCases() {
   ensureStore();
   try {
-    return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+    const parsed = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 
 export function saveCase(caseData) {
-  ensureStore();
+  if (!caseData || typeof caseData !== 'object') {
+    throw new Error('caseData must be an object');
+  }
   const all = listCases();
-  const id = caseData.id || `case_${Date.now()}`;
+  const id = typeof caseData.id === 'string' && caseData.id.trim()
+    ? caseData.id.trim()
+    : `case_${Date.now()}`;
   const entry = {
     ...caseData,
     id,
@@ -41,14 +53,14 @@ export function saveCase(caseData) {
     all.unshift(entry);
   }
 
-  fs.writeFileSync(DATA_FILE, JSON.stringify(all, null, 2), 'utf8');
+  writeStoreAtomic(all);
   return entry;
 }
 
 export function deleteCase(id) {
-  ensureStore();
   const all = listCases();
   const filtered = all.filter((c) => c.id !== id);
-  fs.writeFileSync(DATA_FILE, JSON.stringify(filtered, null, 2), 'utf8');
-  return filtered.length < all.length;
+  if (filtered.length === all.length) return false;
+  writeStoreAtomic(filtered);
+  return true;
 }
