@@ -300,7 +300,14 @@ async function callGeminiTranscribe(audioBuffer, mimeType, signal, model = GEMIN
           role: 'user',
           parts: [
             {
-              text: 'Automatically detect the spoken language (supports ALL Indian languages: Hindi, Telugu, Tamil, Kannada, Malayalam, Bengali, Marathi, Gujarati, Punjabi, Odia, Assamese, Urdu, Konkani, Nepali, English, or mixed Hinglish/Tenglish/Tanglish) and transcribe this voice clip verbatim in its natural script. Return ONLY the spoken transcript, nothing else. If there is only silence or noise, return an empty string.',
+              text: `Listen carefully to the audio and accurately identify the EXACT Indian language being spoken (do NOT default to Hindi if the speaker is speaking Telugu, Tamil, Kannada, Malayalam, Bengali, Marathi, Gujarati, Punjabi, Odia, Urdu, or English).
+Return ONLY valid JSON:
+{
+  "text": "exact verbatim transcript in the speaker's native script (e.g. తెలుగు for Telugu, தமிழ் for Tamil, हिन्दी for Hindi, ಕನ್ನಡ for Kannada, മലയാളം for Malayalam, English for English)",
+  "language_name": "Exact language name e.g. Telugu, Tamil, Hindi, Kannada, Malayalam, English",
+  "language_code": "BCP-47 code e.g. te-IN, ta-IN, hi-IN, kn-IN, ml-IN, bn-IN, mr-IN, gu-IN, pa-IN, en-IN"
+}
+If there is only silence or noise, return {"text":"","language_name":"English","language_code":"en-IN"}.`,
             },
             {
               inlineData: {
@@ -311,7 +318,10 @@ async function callGeminiTranscribe(audioBuffer, mimeType, signal, model = GEMIN
           ],
         },
       ],
-      generationConfig: { temperature: 0 },
+      generationConfig: {
+        temperature: 0,
+        responseMimeType: 'application/json',
+      },
     }),
     signal,
   });
@@ -322,9 +332,18 @@ async function callGeminiTranscribe(audioBuffer, mimeType, signal, model = GEMIN
   }
 
   const data = await res.json();
-  const text = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+  const raw = (data.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+  const cleaned = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/```$/i, '').trim();
+  const parsed = JSON.parse(cleaned);
+  const text = (parsed?.text || '').trim();
   if (!text) throw new Error('Empty transcription');
-  return text;
+  return {
+    text,
+    detectedLanguage: {
+      name: parsed.language_name || 'English',
+      code: parsed.language_code || 'en-IN',
+    },
+  };
 }
 
 async function callGroqTranscribe(audioBuffer, mimeType, filename, signal) {
@@ -409,13 +428,14 @@ function pcm16ToWav(pcmBuffer, sampleRate = 24000, channels = 1) {
   return Buffer.concat([header, pcmBuffer]);
 }
 
-async function callGeminiTTS(text, signal, model = 'gemini-2.5-flash-preview-tts') {
+async function callGeminiTTS(text, signal, model = 'gemini-2.5-flash-preview-tts', languageName = '') {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`;
+  const langPrompt = languageName ? `in natural ${languageName}` : 'naturally in the exact language of the text';
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      contents: [{ parts: [{ text: `Speak this calmly, warmly, and naturally: ${text}` }] }],
+      contents: [{ parts: [{ text: `Speak this calmly, warmly, and ${langPrompt}: ${text}` }] }],
       generationConfig: {
         responseModalities: ['AUDIO'],
         speechConfig: {
@@ -472,18 +492,18 @@ async function callOpenAITTS(text, signal) {
   return { buffer: Buffer.from(arrayBuffer), mimeType: 'audio/mpeg' };
 }
 
-export async function synthesizeSpeech(text) {
+export async function synthesizeSpeech(text, languageName = '') {
   const cfg = getProviderConfig();
   const tasks = [];
 
   if (cfg.gemini) {
     tasks.push({
       name: 'gemini-tts',
-      run: (signal) => callGeminiTTS(text, signal, 'gemini-2.5-flash-preview-tts'),
+      run: (signal) => callGeminiTTS(text, signal, 'gemini-2.5-flash-preview-tts', languageName),
     });
     tasks.push({
       name: 'gemini-tts-3',
-      run: (signal) => callGeminiTTS(text, signal, 'gemini-3.1-flash-tts-preview'),
+      run: (signal) => callGeminiTTS(text, signal, 'gemini-3.1-flash-tts-preview', languageName),
     });
   }
   if (cfg.openai) {

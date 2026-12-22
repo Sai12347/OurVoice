@@ -199,7 +199,7 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
   }, [cleanupMic, onSpeechRecorded, silenceMs, stopAudioPlayback, stopListening]);
 
   const speakText = useCallback(
-    async (text, langCode = 'en-IN') => {
+    async (text, langCode = 'en-IN', languageName = '') => {
       stopAudioPlayback();
       setStatus('speaking');
 
@@ -220,7 +220,7 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
         const res = await fetch('/api/tts', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text }),
+          body: JSON.stringify({ text, languageName }),
         });
 
         if (res.ok) {

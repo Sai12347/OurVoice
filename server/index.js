@@ -30,18 +30,20 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-// Dual-API Raced Speech-to-Text
+// Dual-API Raced Speech-to-Text (returns transcript + audio-detected language)
 app.post('/api/transcribe', upload.single('audio'), async (req, res) => {
   try {
     if (!req.file || !req.file.buffer?.length) {
       return res.status(400).json({ error: 'No audio file uploaded' });
     }
-    const { result: text, telemetry } = await raceTranscribe(
+    const { result, telemetry } = await raceTranscribe(
       req.file.buffer,
       req.file.mimetype,
       req.file.originalname
     );
-    res.json({ text, telemetry });
+    const text = typeof result === 'string' ? result : result.text;
+    const detectedLanguage = typeof result === 'string' ? null : result.detectedLanguage;
+    res.json({ text, detectedLanguage, telemetry });
   } catch (err) {
     console.error('[transcribe error]', err.message);
     res.status(500).json({ error: err.message });
@@ -51,17 +53,28 @@ app.post('/api/transcribe', upload.single('audio'), async (req, res) => {
 // Dual-API Raced Conversational Turn + Live Scam/Health Case Extraction
 app.post('/api/chat', async (req, res) => {
   try {
-    const { messages = [], caseData = EMPTY_CASE } = req.body;
+    const { messages = [], caseData = EMPTY_CASE, spokenLanguage = null } = req.body;
     if (!Array.isArray(messages) || messages.length === 0) {
       return res.status(400).json({ error: 'messages array is required' });
     }
 
-    const { result, telemetry } = await raceChat(messages, caseData);
+    const enrichedMessages = [...messages];
+    if (spokenLanguage?.name && enrichedMessages.length > 0) {
+      const last = enrichedMessages[enrichedMessages.length - 1];
+      if (last.role === 'user') {
+        enrichedMessages[enrichedMessages.length - 1] = {
+          ...last,
+          content: `[User's spoken audio language detected: ${spokenLanguage.name} (${spokenLanguage.code}) — YOU MUST REPLY IN ${spokenLanguage.name}!] ${last.content}`,
+        };
+      }
+    }
+
+    const { result, telemetry } = await raceChat(enrichedMessages, caseData);
     const updatedCase = mergeCaseUpdate(caseData, result.case_update);
 
     res.json({
       reply: result.reply,
-      detectedLanguage: result.detected_language || { code: 'en-IN', name: 'English' },
+      detectedLanguage: result.detected_language || spokenLanguage || { code: 'en-IN', name: 'English' },
       caseData: updatedCase,
       telemetry,
     });
@@ -74,11 +87,11 @@ app.post('/api/chat', async (req, res) => {
 // Natural Multilingual TTS (races Gemini Neural TTS + OpenAI TTS; browser fallback if unavailable)
 app.post('/api/tts', async (req, res) => {
   try {
-    const { text } = req.body;
+    const { text, languageName = '' } = req.body;
     if (!text || !text.trim()) {
       return res.status(400).json({ error: 'text is required' });
     }
-    const audio = await synthesizeSpeech(text.trim());
+    const audio = await synthesizeSpeech(text.trim(), languageName);
     if (!audio?.buffer) {
       return res.status(503).json({ fallback: true });
     }

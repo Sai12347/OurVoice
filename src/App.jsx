@@ -34,7 +34,7 @@ const EMPTY_CASE = {
 const WELCOME_MSG = {
   role: 'assistant',
   content:
-    'Namaste! I am OurVoice, your family safety and health guard. Speak in ANY Indian language — Hindi, Telugu, Tamil, Kannada, Malayalam, Bengali, Marathi, Gujarati, Punjabi, or English — no need to select a language. Just tap and talk!',
+    'Hello! I am OurVoice, your family safety and health guard. Speak in ANY Indian language — Telugu, Hindi, Tamil, Kannada, Malayalam, Bengali, Marathi, Gujarati, Punjabi, or English — no need to select a language. Just tap and talk!',
 };
 
 function blobToDataUrl(blob) {
@@ -129,7 +129,7 @@ export default function App() {
     transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  const sendTurn = useCallback(async (userText, speakFn) => {
+  const sendTurn = useCallback(async (userText, speakFn, spokenLanguage = null) => {
     if (!userText.trim()) return;
     setError('');
 
@@ -143,6 +143,7 @@ export default function App() {
         body: JSON.stringify({
           messages: nextMessages.map(({ role, content }) => ({ role, content })),
           caseData: caseRef.current,
+          spokenLanguage,
         }),
       });
       const raw = await res.text();
@@ -186,7 +187,11 @@ export default function App() {
       // Automatically save every conversation turn to persistent server history
       persistSessionToServer(fullSession);
 
-      await speakFn(data.reply, data.detectedLanguage?.code || 'en-IN');
+      await speakFn(
+        data.reply,
+        data.detectedLanguage?.code || 'en-IN',
+        data.detectedLanguage?.name || ''
+      );
     } catch (err) {
       setError(err.message);
       return false;
@@ -226,7 +231,7 @@ export default function App() {
           setCaseData((prev) => ({ ...prev, voiceClips: updatedClips }));
         }
 
-        const ok = await sendTurn(data.text, speakTextRef.current);
+        const ok = await sendTurn(data.text, speakTextRef.current, data.detectedLanguage || null);
         if (!ok) setStatusRef.current('idle');
       } catch (err) {
         setError(err.message);
@@ -374,7 +379,11 @@ export default function App() {
                       type="button"
                       onClick={() => {
                         voice.unlockAudio();
-                        voice.speakText(m.content, m.detectedLanguage?.code || 'en-IN');
+                        voice.speakText(
+                          m.content,
+                          m.detectedLanguage?.code || 'en-IN',
+                          m.detectedLanguage?.name || ''
+                        );
                       }}
                       style={{
                         border: 'none',
