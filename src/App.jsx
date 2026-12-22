@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ClipboardList, Plus, Send, ShieldCheck } from 'lucide-react';
+import { ClipboardList, Plus, Send, ShieldCheck, Volume2 } from 'lucide-react';
 import { useVoiceLoop } from './hooks/useVoiceLoop.js';
 import { VoiceOrb } from './components/VoiceOrb.jsx';
 import { RaceTelemetry } from './components/RaceTelemetry.jsx';
@@ -247,6 +247,7 @@ export default function App() {
   setStatusRef.current = voice.setStatus;
 
   const handleOrbPress = () => {
+    voice.unlockAudio();
     if (voice.status === 'listening') {
       voice.stopListening();
     } else if (voice.status === 'speaking') {
@@ -259,6 +260,7 @@ export default function App() {
   const handleTextSubmit = async (e) => {
     e.preventDefault();
     if (!textInput.trim() || voice.status === 'thinking') return;
+    voice.unlockAudio();
     const val = textInput;
     setTextInput('');
     voice.setStatus('thinking');
@@ -267,6 +269,7 @@ export default function App() {
   };
 
   const handleQuickStart = async (promptText) => {
+    voice.unlockAudio();
     voice.setStatus('thinking');
     const ok = await sendTurn(promptText, voice.speakText);
     if (!ok) voice.setStatus('idle');
@@ -364,9 +367,30 @@ export default function App() {
             {messages.map((m, idx) => (
               <div key={idx} className={`msg ${m.role}`}>
                 <div>{m.content}</div>
-                {m.detectedLanguage && (
-                  <div className="msg-meta">
-                    <span>{m.detectedLanguage.name}</span>
+                {m.role === 'assistant' && (
+                  <div className="msg-meta" style={{ justifyContent: 'space-between' }}>
+                    <span>{m.detectedLanguage ? m.detectedLanguage.name : ''}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        voice.unlockAudio();
+                        voice.speakText(m.content, m.detectedLanguage?.code || 'en-IN');
+                      }}
+                      style={{
+                        border: 'none',
+                        background: 'transparent',
+                        color: '#3d6b52',
+                        fontSize: '0.72rem',
+                        fontWeight: 600,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        cursor: 'pointer',
+                        padding: 0,
+                      }}
+                    >
+                      <Volume2 size={12} /> Listen
+                    </button>
                   </div>
                 )}
               </div>

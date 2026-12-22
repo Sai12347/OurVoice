@@ -71,20 +71,20 @@ app.post('/api/chat', async (req, res) => {
   }
 });
 
-// Natural TTS via OpenAI (gracefully signals browser fallback if unavailable)
+// Natural Multilingual TTS (races Gemini Neural TTS + OpenAI TTS; browser fallback if unavailable)
 app.post('/api/tts', async (req, res) => {
   try {
     const { text } = req.body;
     if (!text || !text.trim()) {
       return res.status(400).json({ error: 'text is required' });
     }
-    const audioBuffer = await synthesizeSpeech(text.trim());
-    if (!audioBuffer) {
+    const audio = await synthesizeSpeech(text.trim());
+    if (!audio?.buffer) {
       return res.status(503).json({ fallback: true });
     }
-    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Content-Type', audio.mimeType || 'audio/wav');
     res.setHeader('Cache-Control', 'no-store');
-    res.send(audioBuffer);
+    res.send(audio.buffer);
   } catch (err) {
     console.error('[tts error]', err.message);
     res.status(503).json({ fallback: true });

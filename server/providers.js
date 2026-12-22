@@ -389,10 +389,65 @@ export async function raceTranscribe(audioBuffer, mimeType, filename) {
   return raceProviders(tasks);
 }
 
-export async function synthesizeSpeech(text) {
-  const cfg = getProviderConfig();
-  if (!cfg.openai) return null;
+function pcm16ToWav(pcmBuffer, sampleRate = 24000, channels = 1) {
+  const header = Buffer.alloc(44);
+  const byteRate = sampleRate * channels * 2;
+  const blockAlign = channels * 2;
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcmBuffer.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16); // PCM chunk size
+  header.writeUInt16LE(1, 20); // AudioFormat = 1 (PCM)
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(16, 34); // BitsPerSample
+  header.write('data', 36);
+  header.writeUInt32LE(pcmBuffer.length, 40);
+  return Buffer.concat([header, pcmBuffer]);
+}
 
+async function callGeminiTTS(text, signal, model = 'gemini-2.5-flash-preview-tts') {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.GEMINI_API_KEY}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: `Speak this calmly, warmly, and naturally: ${text}` }] }],
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: 'Kore' },
+          },
+        },
+      },
+    }),
+    signal,
+  });
+
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`Gemini TTS ${res.status}: ${body.slice(0, 120)}`);
+  }
+
+  const data = await res.json();
+  const inline = data.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+  if (!inline?.data) throw new Error('Gemini TTS returned no audio');
+
+  const rawBuf = Buffer.from(inline.data, 'base64');
+  const mime = (inline.mimeType || '').toLowerCase();
+  if (mime.includes('l16') || mime.includes('pcm')) {
+    const rateMatch = mime.match(/rate=(\d+)/);
+    const rate = rateMatch ? Number(rateMatch[1]) : 24000;
+    return { buffer: pcm16ToWav(rawBuf, rate, 1), mimeType: 'audio/wav' };
+  }
+  return { buffer: rawBuf, mimeType: inline.mimeType || 'audio/wav' };
+}
+
+async function callOpenAITTS(text, signal) {
   const res = await fetch('https://api.openai.com/v1/audio/speech', {
     method: 'POST',
     headers: {
@@ -406,12 +461,44 @@ export async function synthesizeSpeech(text) {
       response_format: 'mp3',
       speed: 1.03,
     }),
+    signal,
   });
 
   if (!res.ok) {
-    return null;
+    throw new Error(`OpenAI TTS ${res.status}`);
   }
 
   const arrayBuffer = await res.arrayBuffer();
-  return Buffer.from(arrayBuffer);
+  return { buffer: Buffer.from(arrayBuffer), mimeType: 'audio/mpeg' };
+}
+
+export async function synthesizeSpeech(text) {
+  const cfg = getProviderConfig();
+  const tasks = [];
+
+  if (cfg.gemini) {
+    tasks.push({
+      name: 'gemini-tts',
+      run: (signal) => callGeminiTTS(text, signal, 'gemini-2.5-flash-preview-tts'),
+    });
+    tasks.push({
+      name: 'gemini-tts-3',
+      run: (signal) => callGeminiTTS(text, signal, 'gemini-3.1-flash-tts-preview'),
+    });
+  }
+  if (cfg.openai) {
+    tasks.push({
+      name: 'openai-tts',
+      run: (signal) => callOpenAITTS(text, signal),
+    });
+  }
+
+  if (tasks.length === 0) return null;
+
+  try {
+    const { result } = await raceProviders(tasks);
+    return result;
+  } catch {
+    return null;
+  }
 }

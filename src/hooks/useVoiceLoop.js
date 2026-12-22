@@ -4,6 +4,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * Handles microphone recording, live RMS audio level, optional hands-free
  * silence detection (VAD), audio playback, and instant barge-in interruption.
  */
+// Tiny 1-sample silent WAV used to unlock mobile Safari/Chrome audio on first tap
+const SILENT_WAV =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
 export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) {
   const [status, setStatus] = useState('idle'); // idle | listening | thinking | speaking
   const [micLevel, setMicLevel] = useState(0);
@@ -15,6 +19,7 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
   const audioCtxRef = useRef(null);
   const rafRef = useRef(null);
   const audioElRef = useRef(null);
+  const currentUrlRef = useRef(null);
   const hasSpokenRef = useRef(false);
   const silenceStartRef = useRef(null);
   const handsFreeRef = useRef(handsFree);
@@ -23,11 +28,56 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
   handsFreeRef.current = handsFree;
   statusRef.current = status;
 
+  const getSharedAudio = useCallback(() => {
+    if (!audioElRef.current) {
+      const el = new Audio();
+      el.playsInline = true;
+      el.preload = 'auto';
+      audioElRef.current = el;
+    }
+    return audioElRef.current;
+  }, []);
+
+  // Must be called synchronously inside a user tap/click so mobile browsers allow playback after async fetch
+  const unlockAudio = useCallback(() => {
+    try {
+      const el = getSharedAudio();
+      el.src = SILENT_WAV;
+      el.muted = true;
+      const p = el.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          el.pause();
+          el.muted = false;
+        }).catch(() => {
+          el.muted = false;
+        });
+      }
+    } catch {
+      // ignore
+    }
+
+    try {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.getVoices();
+        const u = new SpeechSynthesisUtterance('');
+        u.volume = 0;
+        window.speechSynthesis.speak(u);
+      }
+    } catch {
+      // ignore
+    }
+  }, [getSharedAudio]);
+
   const stopAudioPlayback = useCallback(() => {
     if (audioElRef.current) {
+      audioElRef.current.onended = null;
+      audioElRef.current.onerror = null;
       audioElRef.current.pause();
-      audioElRef.current.src = '';
-      audioElRef.current = null;
+    }
+    if (currentUrlRef.current) {
+      URL.revokeObjectURL(currentUrlRef.current);
+      currentUrlRef.current = null;
     }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
@@ -165,7 +215,7 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
         }
       };
 
-      // Try OpenAI multilingual TTS first if funded
+      // 1. Server-side Neural TTS (Gemini TTS / OpenAI TTS) — works identically on all phones & Indian languages
       try {
         const res = await fetch('/api/tts', {
           method: 'POST',
@@ -176,14 +226,22 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
         if (res.ok) {
           const blob = await res.blob();
           const url = URL.createObjectURL(blob);
-          const audio = new Audio(url);
-          audioElRef.current = audio;
+          currentUrlRef.current = url;
+          const audio = getSharedAudio();
+          audio.muted = false;
+          audio.src = url;
           audio.onended = () => {
-            URL.revokeObjectURL(url);
+            if (currentUrlRef.current === url) {
+              URL.revokeObjectURL(url);
+              currentUrlRef.current = null;
+            }
             finishSpeaking();
           };
           audio.onerror = () => {
-            URL.revokeObjectURL(url);
+            if (currentUrlRef.current === url) {
+              URL.revokeObjectURL(url);
+              currentUrlRef.current = null;
+            }
             finishSpeaking();
           };
           await audio.play();
@@ -193,8 +251,17 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
         // Fall through to browser speechSynthesis
       }
 
-      // Automatic Indian-language voice matching via browser SpeechSynthesis
+      // 2. Unlocked browser SpeechSynthesis fallback (with safety timeout so mobile never gets stuck)
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        let finished = false;
+        const doneOnce = () => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(safetyTimer);
+          finishSpeaking();
+        };
+        const safetyTimer = setTimeout(doneOnce, Math.max(6000, text.length * 110));
+
         const utter = new SpeechSynthesisUtterance(text);
         const normalized = (langCode || 'en-IN').toLowerCase();
         const shortLang = normalized.split('-')[0];
@@ -211,14 +278,14 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
 
         if (preferred) utter.voice = preferred;
         utter.rate = 0.98;
-        utter.onend = finishSpeaking;
-        utter.onerror = finishSpeaking;
+        utter.onend = doneOnce;
+        utter.onerror = doneOnce;
         window.speechSynthesis.speak(utter);
       } else {
         finishSpeaking();
       }
     },
-    [startListening, stopAudioPlayback]
+    [getSharedAudio, startListening, stopAudioPlayback]
   );
 
   useEffect(() => {
@@ -233,6 +300,7 @@ export function useVoiceLoop({ handsFree, silenceMs = 1700, onSpeechRecorded }) 
     setStatus,
     micLevel,
     micError,
+    unlockAudio,
     startListening,
     stopListening,
     stopAudioPlayback,
